@@ -149,8 +149,8 @@ Thread* make_thread() {
 void tell_images(uint32_t reason) {
     for (int m = 0; m < g_image_count; m++) {
         const Inside in(guard_at(reinterpret_cast<uint64_t>(g_images[m]->base)), VP_DOES_THREAD);
-        for (void* const* f = g_images[m]->tls_callbacks; f && *f; f++)
-            reinterpret_cast<MsFn<void, void*, uint32_t, void*>>(*f)(g_images[m]->base, reason, nullptr);
+        for (size_t i = 0; i < g_images[m]->tls_callback_count; ++i)
+            reinterpret_cast<MsFn<void, void*, uint32_t, void*>>(g_images[m]->tls_callbacks[i])(g_images[m]->base, reason, nullptr);
     }
 }
 

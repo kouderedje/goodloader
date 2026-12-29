@@ -20,6 +20,7 @@ struct Image {
     size_t tls_size, tls_zero;
     uint32_t* tls_index;
     void* const* tls_callbacks;
+    size_t tls_callback_count;
     uint32_t exports_at, exports_size;
 
     bool holds(uint64_t address) const { return address - (uint64_t)base < size; }

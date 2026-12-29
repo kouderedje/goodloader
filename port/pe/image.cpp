@@ -36,14 +36,27 @@ Status read_headers(const uint8_t* file, size_t size, Headers* h) {
     if (!take(file, size, size_t{pe} + 4, &machine) || machine != kAmd64) return Status::NotX64;
     const size_t opt = size_t{pe} + kCoffSize;
     if (!take(file, size, opt, &magic) || magic != kPe32Plus) return Status::NotX64;
-    const bool ok = take(file, size, size_t{pe} + 6, &h->sections) && take(file, size, size_t{pe} + 20, &optional_size) &&
-                    take(file, size, opt + 16, &h->entry) && take(file, size, opt + 24, &h->preferred) &&
+    if (!take(file, size, size_t{pe} + 6, &h->sections) ||
+        !take(file, size, size_t{pe} + 20, &optional_size)) return Status::NotPe;
+
+    // PE32+ needs at least the fixed optional-header fields through
+    // NumberOfRvaAndSizes. Do not read directory entries from the section table.
+    if (optional_size < kDirectoryAt || opt > size || optional_size > size - opt) return Status::NotPe;
+    const bool ok = take(file, size, opt + 16, &h->entry) && take(file, size, opt + 24, &h->preferred) &&
                     take(file, size, opt + 56, &h->image_size) && take(file, size, opt + 60, &h->header_size) &&
                     take(file, size, opt + 108, &h->directories);
-    if (!ok) return Status::NotPe;
+    if (!ok || h->directories > (optional_size - kDirectoryAt) / 8) return Status::NotPe;
+
+    const size_t section_at = opt + optional_size;
+    const size_t section_bytes = size_t{h->sections} * kSectionSize;
+    if (section_at > size || section_bytes > size - section_at ||
+        section_at > UINT32_MAX || h->image_size == 0 ||
+        h->header_size < section_at + section_bytes ||
+        h->header_size > size || h->header_size > h->image_size ||
+        (h->entry && h->entry >= h->image_size)) return Status::NotPe;
     h->optional_at = static_cast<uint32_t>(opt);
-    h->section_at = static_cast<uint32_t>(opt + optional_size);
-    return h->header_size <= size && h->header_size <= h->image_size ? Status::Ok : Status::NotPe;
+    h->section_at = static_cast<uint32_t>(section_at);
+    return Status::Ok;
 }
 
 template <class T> T* inside(const Image& m, uint64_t at, uint64_t count = 1) {
@@ -136,8 +149,30 @@ Status read_tls(Image* m, Dir d) {
     if (m->tls_size && (!m->holds(t[0]) || !m->holds(t[1] - 1))) return Status::BadTls;
     m->tls_data = reinterpret_cast<const uint8_t*>(t[0]);
     m->tls_index = reinterpret_cast<uint32_t*>(t[2]);
-    m->tls_callbacks = m->holds(t[3]) ? reinterpret_cast<void* const*>(t[3]) : nullptr;
     m->tls_zero = static_cast<uint32_t>(t[4]);
+
+    // AddressOfCallbacks is a VA to a null-terminated array of VAs. Validate
+    // the whole array before the loader calls any callback; never let the
+    // runtime walk off the end of the mapped image looking for its terminator.
+    if (t[3]) {
+        if (!m->holds(t[3])) return Status::BadTls;
+        const uint64_t offset = t[3] - reinterpret_cast<uint64_t>(m->base);
+        const size_t available = (m->size - offset) / sizeof(uint64_t);
+        const uint64_t* callbacks = inside<uint64_t>(*m, offset);
+        bool terminated = false;
+        for (size_t i = 0; i < available; ++i) {
+            uint64_t callback;
+            memcpy(&callback, callbacks + i, sizeof callback);
+            if (!callback) {
+                m->tls_callbacks = reinterpret_cast<void* const*>(callbacks);
+                m->tls_callback_count = i;
+                terminated = true;
+                break;
+            }
+            if (!m->holds(callback)) return Status::BadTls;
+        }
+        if (!terminated) return Status::BadTls;
+    }
     return Status::Ok;
 }
 
@@ -169,10 +204,20 @@ static Status finish_image(const uint8_t* file, size_t size, const Headers& h, I
     if (s == Status::Ok) s = read_tls(&m, directory(file, size, h, kTls));
     if (s != Status::Ok) return s;
     const Dir rows = directory(file, size, h, kExceptions), exports = directory(file, size, h, kExports);
-    if (rows.size && inside<uint8_t>(m, rows.at, rows.size)) {
+    if (rows.size) {
+        if (!inside<uint8_t>(m, rows.at, rows.size) || rows.size % sizeof(FunctionRow)) return Status::BadSection;
         m.functions = reinterpret_cast<const FunctionRow*>(m.base + rows.at);
         m.function_count = rows.size / sizeof(FunctionRow);
+        uint32_t previous_begin = 0, previous_end = 0;
+        for (uint32_t i = 0; i < m.function_count; ++i) {
+            const FunctionRow& row = m.functions[i];
+            if (row.begin >= row.end || row.end > m.size ||
+                (i && (row.begin < previous_begin || row.end < previous_end))) return Status::BadSection;
+            previous_begin = row.begin;
+            previous_end = row.end;
+        }
     }
+    if (exports.size && !inside<uint8_t>(m, exports.at, exports.size)) return Status::BadSection;
     m.exports_at = exports.at, m.exports_size = exports.size;
     m.entry = h.entry ? inside<uint8_t>(m, h.entry) : nullptr;
     *out = m;

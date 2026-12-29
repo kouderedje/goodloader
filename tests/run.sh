@@ -19,6 +19,7 @@ go maker_test $X $W -Wno-ignored-attributes -Wno-unused-function tests/maker_tes
 P=port/pe; go crt_test $X $W -O1 -Wno-ignored-attributes -Itests tests/crt_test.cpp $P/win_crt.cpp $P/win_crt_text.cpp $P/win_crt_math.cpp $P/win_crt_bytes.cpp $P/win_crt_complex.cpp $P/win_conio.cpp $P/win_stdio.cpp $P/win_stream.cpp $P/win_vcruntime.cpp $P/win_undname.cpp $P/win_msvcrt.cpp $P/win_misc.cpp $P/win_path.cpp $P/win_file.cpp $P/win_kernel.cpp $P/win_sync.cpp $P/win_async.cpp $P/win_small.cpp $P/win_env.cpp $P/win_message.cpp $P/win_console.cpp $P/win_shell.cpp $P/win_absent.cpp port/win32/win32.cpp port/rt/vfs.cpp port/rt/vfs_disk.cpp port/rt/folders.cpp port/rt/gamestore.cpp
 go note_test $X $W tests/note_test.cpp port/pe/guard.cpp port/pe/image.cpp
 go spot_test $X $W tests/spot_test.cpp port/pe/guard.cpp port/pe/image.cpp payload/blob/log_line.cpp
+go pe_hardening_test $X -Iport/pe tests/pe_hardening_test.cpp port/pe/image.cpp
 go loader_test xcrun clang -Wall -Wno-unused-function -O1 -fsanitize=undefined -fsanitize-trap=undefined -Itests/game -Igame tests/loader_test.c
 # pictures: with AIRBOAT_MOVIES=<folder with the game's gfxfontlib_efigs.gfx and input_icons.gfx> and AIRBOAT_STORE=<its ttdb_ui.ttpf> also against the game's own files
 Q="$X -O2 -fsanitize=undefined -fno-sanitize-recover=all -arch x86_64 -msse4.1 -Ihost/ui -Ihost/core -Itests"; U=host/ui

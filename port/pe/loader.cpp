@@ -76,8 +76,8 @@ bool load(const Candidate& c) {
     guard_image(mod, image);
     g_count++;
     if (!thread_enter(thread_game())) return guard_failed(mod, "gs: cannot be set"), false;
-    for (void* const* call = image.tls_callbacks; call && *call; call++)
-        reinterpret_cast<MsFn<void, void*, uint32_t, void*>>(*call)(image.base, kProcessAttach, nullptr);
+    for (size_t i = 0; i < image.tls_callback_count; ++i)
+        reinterpret_cast<MsFn<void, void*, uint32_t, void*>>(image.tls_callbacks[i])(image.base, kProcessAttach, nullptr);
     const int ok = !image.entry || reinterpret_cast<MsFn<int, void*, uint32_t, void*>>(image.entry)(image.base, kProcessAttach, nullptr);
     logf("%s: %u KB, DllMain %s", name, image.size >> 10, ok ? "ok" : "says no");
     ok ? guard_loaded(mod) : guard_failed(mod, "its DllMain says no");
