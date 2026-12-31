@@ -1,0 +1,29 @@
+name: Build GoodLoader
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack source
+        run: unzip -q GoodLoader-main.zip
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 llvm-18 cmake ninja-build meson pkg-config wget
+      - name: Build
+        working-directory: GoodLoader-main
+        env:
+          LLVM: /usr/lib/llvm-18/bin
+          LLVM_CONFIG: /usr/lib/llvm-18/bin/llvm-config
+        run: |
+          chmod +x dependencies.sh tools/*.sh
+          ./dependencies.sh
+          make
+          cp out/GoodLoader.elf out/goodloader.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: goodloader-elf
+          path: GoodLoader-main/out/goodloader.elf
+          if-no-files-found: error
