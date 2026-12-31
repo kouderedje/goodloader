@@ -1,5 +1,5 @@
 name: Build GoodLoader
-on: workflow_dispatch
+on: [push, workflow_dispatch]
 
 jobs:
   build:
@@ -7,13 +7,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Unpack source
-        run: unzip -q GoodLoader-main.zip
+        run: |
+          echo "Files in this repository:"; find . -path ./.git -prune -o -type f -print | head -n 40
+          find . -path ./.git -prune -o -iname '*.zip' -print0 | while IFS= read -r -d '' z; do unzip -qo "$z" -d unpacked; done
+          script=$(find . -name dependencies.sh -not -path './.git/*' | head -n 1)
+          if [ -z "$script" ]; then
+            echo "::error::GoodLoader source not found. Upload GoodLoader-main.zip to this repository."
+            exit 1
+          fi
+          echo "SRC=$(dirname "$script")" >> "$GITHUB_ENV"
       - name: Install build tools
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-18 lld-18 llvm-18 cmake ninja-build meson pkg-config wget
       - name: Build
-        working-directory: GoodLoader-main
+        working-directory: ${{ env.SRC }}
         env:
           LLVM: /usr/lib/llvm-18/bin
           LLVM_CONFIG: /usr/lib/llvm-18/bin/llvm-config
@@ -25,5 +33,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: goodloader-elf
-          path: GoodLoader-main/out/goodloader.elf
+          path: ${{ env.SRC }}/out/goodloader.elf
           if-no-files-found: error
